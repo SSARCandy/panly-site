@@ -1,8 +1,11 @@
-// The demo: one view, three modes. Sphere and panorama are drawn in perspective with WebGL: drag
-// to look around (the sphere up and down too), pinch or ctrl+scroll to zoom, arrow keys to turn; a
-// slow turn until touched (none with reduced motion). The panorama covers only part of the sphere:
-// it turns only left and right, level at the middle of what was shot. The fisheye is a still, round photo. Images load when their mode is first
-// picked. Without WebGL, sphere and panorama show as a flat image.
+// The demo: one view, three modes, as the app shows them.
+// - Sphere: drawn in perspective with WebGL. Drag to look anywhere, pinch or ctrl+scroll to zoom,
+//   arrow keys to turn. Until touched it turns slowly and tilts up and down, to show that it
+//   reaches the sky and the ground.
+// - Panorama: the flat photo, dragged left and right (it goes all the way round and wraps).
+// - Fisheye: a still, round photo.
+// Images load when their mode is first picked; nothing moves by itself with reduced motion.
+// Without WebGL the sphere shows as a flat image.
 const DEG = Math.PI / 180;
 
 const VERTEX = `
@@ -11,12 +14,12 @@ varying vec2 q;
 void main() { q = p; gl_Position = vec4(p, 0.0, 1.0); }`;
 
 // Each pixel's ray, turned by pitch then yaw, looked up in the equirectangular image (centre =
-// straight ahead). vTop, vHeight: the part of the full sphere's height the image covers.
+// straight ahead).
 const FRAGMENT = `
 precision highp float;
 varying vec2 q;
 uniform sampler2D image;
-uniform float yaw, pitch, tanHalf, aspect, vTop, vHeight;
+uniform float yaw, pitch, tanHalf, aspect;
 const float PI = 3.141592653589793;
 void main() {
   vec3 d = normalize(vec3(q.x * tanHalf * aspect, q.y * tanHalf, -1.0));
@@ -26,9 +29,7 @@ void main() {
   d = vec3(d.x * cy - d.z * sy, d.y, d.x * sy + d.z * cy);
   float u = atan(d.x, -d.z) / (2.0 * PI) + 0.5;
   float v = 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI;
-  float t = (v - vTop) / vHeight;
-  if (t < 0.0 || t > 1.0) { gl_FragColor = vec4(0.067, 0.078, 0.11, 1.0); return; }
-  gl_FragColor = texture2D(image, vec2(fract(u), t));
+  gl_FragColor = texture2D(image, vec2(fract(u), v));
 }`;
 
 function makeRenderer(canvas) {
@@ -53,7 +54,7 @@ function makeRenderer(canvas) {
   gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
   const u = (name) => gl.getUniformLocation(program, name);
   const uniforms = Object.fromEntries(
-    ["yaw", "pitch", "tanHalf", "aspect", "vTop", "vHeight"].map((n) => [n, u(n)]));
+    ["yaw", "pitch", "tanHalf", "aspect"].map((n) => [n, u(n)]));
   const textures = new Map();
   return {
     maxSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
@@ -76,8 +77,6 @@ function makeRenderer(canvas) {
       gl.uniform1f(uniforms.pitch, view.pitch);
       gl.uniform1f(uniforms.tanHalf, Math.tan(view.fov / 2));
       gl.uniform1f(uniforms.aspect, canvas.width / canvas.height);
-      gl.uniform1f(uniforms.vTop, view.vTop);
-      gl.uniform1f(uniforms.vHeight, view.vHeight);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
   };
@@ -92,12 +91,17 @@ for (const figure of document.querySelectorAll(".pano")) {
   const facts = figure.querySelector(".facts");
   const hint = figure.querySelector(".hint");
   const loaded = new Map();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let current = null;
+  let kind = "";      // "sphere" (WebGL), "strip" (flat, scrolls sideways), "still" or "" (loading)
   let image = null;
-  // Look direction and vertical field of view (radians); the image's place on the sphere.
-  // level: the panorama only turns left and right, at the middle of what was shot.
-  const look = { yaw: 0, pitch: 0, fov: 75 * DEG, vTop: 0, vHeight: 1, level: false };
-  let drift = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Sphere: look direction and vertical field of view (radians).
+  const look = { yaw: 0, pitch: 0, fov: 75 * DEG };
+  // Strip: how far it has scrolled, and the width of one turn as drawn (px).
+  let offset = 0;
+  let turn = 0;
+  let drift = !reduced;
+  let phase = 0;
   let frame = 0;
   let last = 0;
 
@@ -113,50 +117,53 @@ for (const figure of document.querySelectorAll(".pano")) {
     return loaded.get(src);
   }
 
-  const interactive = () => renderer && current && !("still" in current.dataset);
-
-  // The latitudes the image covers (radians), and the zoom and pitch that keep the view on it.
-  function limits() {
-    const top = (0.5 - look.vTop) * Math.PI;
-    const bottom = (0.5 - look.vTop - look.vHeight) * Math.PI;
-    const maxFov = Math.min(100 * DEG, top - bottom - 2 * DEG);
-    look.fov = Math.min(Math.max(look.fov, 30 * DEG), maxFov);
-    if (look.level) {
-      look.pitch = (top + bottom) / 2;
-      return;
-    }
-    const half = look.fov / 2;
-    const hi = Math.min(top - half, 89 * DEG), lo = Math.max(bottom + half, -89 * DEG);
-    look.pitch = Math.min(Math.max(look.pitch, lo), hi);
+  function clampSphere() {
+    look.fov = Math.min(Math.max(look.fov, 30 * DEG), 100 * DEG);
+    const limit = 89 * DEG - look.fov / 2;
+    look.pitch = Math.min(Math.max(look.pitch, -limit), limit);
   }
 
   function render() {
     frame = 0;
-    if (!interactive() || !image) return;
-    const ratio = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.round(view.clientWidth * ratio), h = Math.round(view.clientHeight * ratio);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    if (kind === "sphere") {
+      const ratio = Math.min(devicePixelRatio || 1, 2);
+      const w = Math.round(view.clientWidth * ratio), h = Math.round(view.clientHeight * ratio);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      clampSphere();
+      renderer.draw(image, look);
+    } else if (kind === "strip") {
+      turn = (image.naturalWidth / image.naturalHeight) * view.clientHeight;
+      offset = ((offset % turn) + turn) % turn;
+      view.style.backgroundPositionX = `${-offset}px`;
     }
-    limits();
-    renderer.draw(image, look);
   }
   const redraw = () => { if (!frame) frame = requestAnimationFrame(render); };
 
+  // Until touched: the sphere turns (~2.3° a second) and tilts up and down (±35°, every 16 s);
+  // the strip scrolls (~12 px a second).
   function tick(now) {
     if (!drift) return;
-    if (last && interactive() && image) {
-      look.yaw += (now - last) * 0.00004;  // ~2.3° a second
+    const dt = last ? now - last : 0;
+    last = now;
+    if (kind === "sphere") {
+      look.yaw += dt * 0.00004;
+      phase += (dt / 16000) * 2 * Math.PI;
+      look.pitch = 35 * DEG * Math.sin(phase);
+      render();
+    } else if (kind === "strip") {
+      offset += dt * 0.012;
       render();
     }
-    last = now;
     requestAnimationFrame(tick);
   }
 
   async function show(tab) {
     for (const t of tabs) t.setAttribute("aria-selected", String(t === tab));
     current = tab;
+    kind = "";
     image = null;
     const mode = tab.dataset;
     facts.replaceChildren(...mode.facts.split("|").map((text) => {
@@ -166,29 +173,29 @@ for (const figure of document.querySelectorAll(".pano")) {
     }));
     hint.textContent = mode.hint || "";
     view.setAttribute("aria-label", mode.label);
-    const still = "still" in mode;
-    view.classList.toggle("still", still);
-    view.classList.toggle("gl", !still && !!renderer);
-    view.tabIndex = still ? -1 : 0;
+    view.className = "pano-view";
     view.style.backgroundImage = "";
+    view.style.backgroundPositionX = "";
     const img = await load(mode.src);
     if (current !== tab) return;  // another mode was picked meanwhile
-    if (still || !renderer || Math.max(img.naturalWidth, img.naturalHeight) > renderer.maxSize) {
-      view.classList.remove("gl");
-      view.style.backgroundImage = `url("${mode.src}")`;
-      return;
-    }
     image = img;
+    const wanted = mode.view || "sphere";
+    kind = wanted === "sphere" && (!renderer || Math.max(img.naturalWidth, img.naturalHeight) > renderer.maxSize)
+      ? "flat" : wanted;
+    view.classList.add(kind);
+    view.tabIndex = kind === "sphere" || kind === "strip" ? 0 : -1;
+    if (kind !== "sphere") view.style.backgroundImage = `url("${mode.src}")`;
     look.yaw = 0;
     look.pitch = 0;
-    look.fov = Number(mode.fov || 75) * DEG;
-    look.vTop = Number(mode.vtop || 0);
-    look.vHeight = Number(mode.vheight || 1);
-    look.level = "level" in mode;
+    look.fov = 75 * DEG;
+    phase = 0;
+    offset = 0;
     render();
   }
 
-  // Drag to turn (the scene follows the finger); two fingers pinch to zoom.
+  const movable = () => kind === "sphere" || kind === "strip";
+
+  // Drag to turn (the scene follows the finger); on the sphere, two fingers pinch to zoom.
   const pointers = new Map();
   let pinch = 0;
   const spread = () => {
@@ -196,7 +203,7 @@ for (const figure of document.querySelectorAll(".pano")) {
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
   view.addEventListener("pointerdown", (event) => {
-    if (!interactive()) return;
+    if (!movable()) return;
     drift = false;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     view.setPointerCapture(event.pointerId);
@@ -206,14 +213,16 @@ for (const figure of document.querySelectorAll(".pano")) {
   view.addEventListener("pointermove", (event) => {
     const p = pointers.get(event.pointerId);
     if (!p) return;
-    if (pointers.size === 1) {
-      const perPixel = look.fov / view.clientHeight;
-      look.yaw -= (event.clientX - p.x) * perPixel;
-      look.pitch += (event.clientY - p.y) * perPixel;
-    }
+    const dx = event.clientX - p.x, dy = event.clientY - p.y;
     p.x = event.clientX;
     p.y = event.clientY;
-    if (pointers.size === 2) {
+    if (kind === "strip") {
+      offset -= dx;
+    } else if (pointers.size === 1) {
+      const perPixel = look.fov / view.clientHeight;
+      look.yaw -= dx * perPixel;
+      look.pitch += dy * perPixel;
+    } else if (pointers.size === 2) {
       const now = spread();
       if (pinch > 0 && now > 0) look.fov *= pinch / now;
       pinch = now;
@@ -227,24 +236,25 @@ for (const figure of document.querySelectorAll(".pano")) {
   };
   view.addEventListener("pointerup", release);
   view.addEventListener("pointercancel", release);
-  // Ctrl + scroll (and a trackpad pinch, which arrives as one) zooms; plain scrolling scrolls the
-  // page.
+  // Ctrl + scroll (and a trackpad pinch, which arrives as one) zooms the sphere; plain scrolling
+  // scrolls the page.
   view.addEventListener("wheel", (event) => {
-    if (!interactive() || !event.ctrlKey) return;
+    if (kind !== "sphere" || !event.ctrlKey) return;
     event.preventDefault();
     drift = false;
     look.fov *= Math.exp(event.deltaY * 0.01);
     redraw();
   }, { passive: false });
   view.addEventListener("keydown", (event) => {
-    if (!interactive()) return;
-    const step = look.fov * 0.15;
-    const moves = {
-      ArrowLeft: () => (look.yaw -= step), ArrowRight: () => (look.yaw += step),
-      ArrowUp: () => (look.pitch += look.level ? 0 : step),
-      ArrowDown: () => (look.pitch -= look.level ? 0 : step),
-      "+": () => (look.fov /= 1.15), "=": () => (look.fov /= 1.15), "-": () => (look.fov *= 1.15),
-    };
+    if (!movable()) return;
+    const sideways = kind === "strip" ? view.clientWidth * 0.15 : look.fov * 0.15;
+    const moves = kind === "strip"
+      ? { ArrowLeft: () => (offset -= sideways), ArrowRight: () => (offset += sideways) }
+      : {
+        ArrowLeft: () => (look.yaw -= sideways), ArrowRight: () => (look.yaw += sideways),
+        ArrowUp: () => (look.pitch += sideways), ArrowDown: () => (look.pitch -= sideways),
+        "+": () => (look.fov /= 1.15), "=": () => (look.fov /= 1.15), "-": () => (look.fov *= 1.15),
+      };
     if (!moves[event.key]) return;
     event.preventDefault();
     drift = false;
@@ -264,5 +274,5 @@ for (const figure of document.querySelectorAll(".pano")) {
     show(next);
   });
   show(tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0]);
-  requestAnimationFrame(tick);
+  if (drift) requestAnimationFrame(tick);
 }

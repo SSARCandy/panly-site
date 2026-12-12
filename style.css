@@ -63,22 +63,23 @@ a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); ou
   height: clamp(260px, 38vw, 460px);
   border-radius: 16px;
   background-color: var(--card);
-  background-repeat: repeat-x;
-  background-size: auto 150%;
-  background-position: 0 40%;
   box-shadow: inset 0 0 0 1px var(--line);
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
 }
 .pano-view.dragging { cursor: grabbing; }
-.pano-view.still { cursor: default; background-color: #000; background-repeat: no-repeat;
-  background-size: contain; background-position: center; }
-/* Without WebGL: the flat image. */
-.pano-view:not(.gl):not(.still) { background-size: cover; background-position: center; cursor: default; }
+/* Panorama: the flat photo, scrolled sideways (it wraps). */
+.pano-view.strip { background-repeat: repeat-x; background-size: auto 100%; background-position-y: center; }
+/* Sphere: WebGL in a canvas; a finger on it turns the view, not the page. */
 .pano-view canvas { display: none; width: 100%; height: 100%; border-radius: inherit; }
-.pano-view.gl canvas { display: block; }
-.pano-view.gl { touch-action: none; overflow: hidden; }
+.pano-view.sphere canvas { display: block; }
+.pano-view.sphere { touch-action: none; overflow: hidden; }
+/* Fisheye, and the sphere without WebGL: the whole photo, still. */
+.pano-view.still, .pano-view.flat { cursor: default; background-repeat: no-repeat;
+  background-position: center; }
+.pano-view.still { background-color: #000; background-size: contain; }
+.pano-view.flat { background-size: cover; }
 /* Mode switch above the demo, like the app's: words, the chosen one in the accent colour. */
 .modes { display: flex; gap: 4px; margin: 0 0 12px; }
 .modes button { appearance: none; border: 0; background: none; padding: 6px 12px; border-radius: 999px;
