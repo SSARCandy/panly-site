@@ -1,7 +1,7 @@
 // The demo: one view, three modes. Sphere and panorama are drawn in perspective with WebGL: drag
-// to look around (up and down too), pinch or ctrl+scroll to zoom, arrow keys to turn; a slow turn
-// until touched (none with reduced motion). The panorama covers only part of the sphere, and the
-// view stays inside it. The fisheye is a still, round photo. Images load when their mode is first
+// to look around (the sphere up and down too), pinch or ctrl+scroll to zoom, arrow keys to turn; a
+// slow turn until touched (none with reduced motion). The panorama covers only part of the sphere:
+// it turns only left and right, level at the middle of what was shot. The fisheye is a still, round photo. Images load when their mode is first
 // picked. Without WebGL, sphere and panorama show as a flat image.
 const DEG = Math.PI / 180;
 
@@ -95,7 +95,8 @@ for (const figure of document.querySelectorAll(".pano")) {
   let current = null;
   let image = null;
   // Look direction and vertical field of view (radians); the image's place on the sphere.
-  const look = { yaw: 0, pitch: 0, fov: 75 * DEG, vTop: 0, vHeight: 1 };
+  // level: the panorama only turns left and right, at the middle of what was shot.
+  const look = { yaw: 0, pitch: 0, fov: 75 * DEG, vTop: 0, vHeight: 1, level: false };
   let drift = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   let frame = 0;
   let last = 0;
@@ -120,6 +121,10 @@ for (const figure of document.querySelectorAll(".pano")) {
     const bottom = (0.5 - look.vTop - look.vHeight) * Math.PI;
     const maxFov = Math.min(100 * DEG, top - bottom - 2 * DEG);
     look.fov = Math.min(Math.max(look.fov, 30 * DEG), maxFov);
+    if (look.level) {
+      look.pitch = (top + bottom) / 2;
+      return;
+    }
     const half = look.fov / 2;
     const hi = Math.min(top - half, 89 * DEG), lo = Math.max(bottom + half, -89 * DEG);
     look.pitch = Math.min(Math.max(look.pitch, lo), hi);
@@ -179,6 +184,7 @@ for (const figure of document.querySelectorAll(".pano")) {
     look.fov = Number(mode.fov || 75) * DEG;
     look.vTop = Number(mode.vtop || 0);
     look.vHeight = Number(mode.vheight || 1);
+    look.level = "level" in mode;
     render();
   }
 
@@ -235,7 +241,8 @@ for (const figure of document.querySelectorAll(".pano")) {
     const step = look.fov * 0.15;
     const moves = {
       ArrowLeft: () => (look.yaw -= step), ArrowRight: () => (look.yaw += step),
-      ArrowUp: () => (look.pitch += step), ArrowDown: () => (look.pitch -= step),
+      ArrowUp: () => (look.pitch += look.level ? 0 : step),
+      ArrowDown: () => (look.pitch -= look.level ? 0 : step),
       "+": () => (look.fov /= 1.15), "=": () => (look.fov /= 1.15), "-": () => (look.fov *= 1.15),
     };
     if (!moves[event.key]) return;
