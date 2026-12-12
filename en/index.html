@@ -34,11 +34,21 @@
       </div>
 
       <figure class="pano">
-        <div class="pano-view" data-src="../img/hero.webp" tabindex="0" role="img"
-             aria-label="360° panorama of a riverside park at dusk, with grass, a path, transmission towers and a bridge"></div>
+        <div class="modes" role="tablist" aria-label="Capture mode">
+          <button type="button" role="tab" aria-selected="true" data-mode="sphere" data-src="../img/hero.webp" data-zoom="1.5"
+                  data-facts="2026-11-30|14 frames|16384 × 8192|iPhone 17" data-hint="Drag to look around"
+                  data-label="Sphere: 360° panorama of a riverside park at dusk, with grass, a path, transmission towers and a bridge">Sphere</button>
+          <button type="button" role="tab" aria-selected="false" data-mode="pano" data-src="../img/pano.webp" data-zoom="1"
+                  data-facts="2026-12-02|6 frames|20480 × 5096|iPhone 17" data-hint="Drag to look around"
+                  data-label="Panorama: all the way round a Taipei street corner, with an elevated road, cyclists and a department store">Panorama</button>
+          <button type="button" role="tab" aria-selected="false" data-mode="fisheye" data-src="../img/fisheye.webp" data-still
+                  data-facts="2026-12-08|5 frames|9614 × 9614|iPhone 17"
+                  data-label="Fisheye: a hotel's fountains at night, one big round wide-angle photo">Fisheye</button>
+        </div>
+        <div class="pano-view" tabindex="0" role="img"></div>
         <figcaption>
-          <span class="facts"><span>2026-11-30</span><span>14 frames</span><span>16384 × 8192</span><span>iPhone 17</span></span>
-          <span>Drag to look around</span>
+          <span class="facts"></span>
+          <span class="hint"></span>
         </figcaption>
       </figure>
 
